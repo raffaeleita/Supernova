@@ -108,7 +108,6 @@ class BatteryAlarmService : Service() {
             Toast.makeText(
                 this, "Batteria al $pct%! Puoi staccare il caricatore", Toast.LENGTH_LONG
             ).show()
-            handler.postDelayed({ stopRing() }, 60_000)
         }
     }
 
