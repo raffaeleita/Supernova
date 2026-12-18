@@ -3,6 +3,7 @@ package com.supernova.launcher
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -57,13 +58,29 @@ class BatteryAlarmService : Service() {
         )
         (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
             .createNotificationChannel(channel)
-        val notification = Notification.Builder(this, "battery_alarm")
-            .setContentTitle("Allarme batteria attivo")
-            .setContentText("Ti avviso quando la carica arriva alla percentuale scelta")
-            .setSmallIcon(android.R.drawable.ic_lock_idle_charging)
-            .build()
+        val notification = buildNotification("Allarme batteria attivo",
+            "Ti avviso quando la carica arriva alla percentuale scelta")
         startForeground(7, notification)
         registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+    }
+
+    private fun buildNotification(title: String, text: String): Notification {
+        val stopIntent = PendingIntent.getService(
+            this, 8,
+            Intent(this, BatteryAlarmService::class.java).setAction("STOP_RING"),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val openIntent = PendingIntent.getActivity(
+            this, 9, Intent(this, DiGioiaActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return Notification.Builder(this, "battery_alarm")
+            .setContentTitle(title)
+            .setContentText(text)
+            .setSmallIcon(android.R.drawable.ic_lock_idle_charging)
+            .setContentIntent(openIntent)
+            .addAction(android.R.drawable.ic_media_pause, "STOP", stopIntent)
+            .build()
     }
 
     private fun ring(pct: Int) {
@@ -85,6 +102,9 @@ class BatteryAlarmService : Service() {
             (getSystemService(VIBRATOR_SERVICE) as? Vibrator)?.vibrate(
                 VibrationEffect.createWaveform(longArrayOf(0, 600, 300, 600), 0)
             )
+            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(
+                7, buildNotification("Batteria al $pct%!",
+                    "Puoi staccare il caricatore. Premi STOP per fermare l'allarme"))
             Toast.makeText(
                 this, "Batteria al $pct%! Puoi staccare il caricatore", Toast.LENGTH_LONG
             ).show()
@@ -99,7 +119,13 @@ class BatteryAlarmService : Service() {
         (getSystemService(VIBRATOR_SERVICE) as? Vibrator)?.cancel()
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == "STOP_RING") {
+            stopRing()
+            Toast.makeText(this, "Allarme fermato", Toast.LENGTH_SHORT).show()
+        }
+        return START_STICKY
+    }
 
     override fun onDestroy() {
         stopRing()
