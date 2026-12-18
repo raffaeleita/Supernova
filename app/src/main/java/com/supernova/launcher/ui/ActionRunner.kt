@@ -208,13 +208,46 @@ class ActionRunner(
     // Screen lock needs an accessibility service on API 28+; without it we
     // tell the user rather than silently doing nothing.
     private fun lockScreen(): Boolean {
+        // Launcher Di Gioia: effetto pixel colorato prima di spegnere,
+        // come piace a Raffaele. Se qualcosa va storto, blocca comunque.
+        pixelEffectThen { doLock() }
+        return true
+    }
+
+    private fun doLock() {
         if (viewModel.state.value.prefs.lockMethod == LockMethod.DEVICE_ADMIN) {
             // Selected but not yet granted: send the user to enable it.
             if (!SupernovaDeviceAdmin.lock(activity)) promptDeviceAdmin()
-            return true
+            return
         }
         if (!SupernovaAccessibilityService.lockScreen()) PermissionPrompts.explainAccessibility(activity)
-        return true
+    }
+
+    private fun pixelEffectThen(then: () -> Unit) {
+        runCatching {
+            val decor = activity.window.decorView as android.view.ViewGroup
+            val overlay = android.widget.FrameLayout(activity)
+            overlay.setBackgroundColor(android.graphics.Color.BLACK)
+            overlay.alpha = 0f
+            val random = java.util.Random()
+            val colors = intArrayOf(0xFFFF5FB4.toInt(), 0xFF00C2FF.toInt(), 0xFFFFC400.toInt(), 0xFF38EF7D.toInt())
+            val width = decor.width.coerceAtLeast(1)
+            val height = decor.height.coerceAtLeast(1)
+            repeat(90) {
+                val px = View(activity)
+                px.setBackgroundColor(colors[random.nextInt(colors.size)])
+                val size = 24 + random.nextInt(64)
+                val lp = android.widget.FrameLayout.LayoutParams(size, size)
+                lp.leftMargin = random.nextInt(width)
+                lp.topMargin = random.nextInt(height)
+                overlay.addView(px, lp)
+            }
+            decor.addView(overlay, android.view.ViewGroup.LayoutParams(-1, -1))
+            overlay.animate().alpha(1f).setDuration(550).withEndAction {
+                then()
+                overlay.postDelayed({ decor.removeView(overlay) }, 400)
+            }.start()
+        }.onFailure { then() }
     }
 
     private fun promptDeviceAdmin() {
