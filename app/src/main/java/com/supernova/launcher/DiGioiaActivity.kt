@@ -8,6 +8,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -57,6 +58,12 @@ class DiGioiaActivity : Activity() {
             layoutParams = lp
             setOnClickListener { action() }
         }
+
+    private fun openPackage(pkg: String): Boolean {
+        val launch = packageManager.getLaunchIntentForPackage(pkg) ?: return false
+        startActivity(launch)
+        return true
+    }
 
     private fun openApp(vararg needles: String) {
         val pm = packageManager
@@ -110,14 +117,14 @@ class DiGioiaActivity : Activity() {
             textSize = 20f
         }
         batteryCard.addView(pctField)
-        root.addView(batteryCard)
-        root.addView(bigButton("⏰ Attiva allarme batteria", 0xFFB7791F.toInt()) {
+        val batteriaViews = mutableListOf<View>(batteryCard)
+        batteriaViews.add(bigButton("⏰ Attiva allarme batteria", 0xFFB7791F.toInt()) {
             val value = pctField.text.toString().toIntOrNull()?.coerceIn(10, 100) ?: 80
             prefs.edit().putInt("batteryAlarm", value).apply()
             startForegroundService(Intent(this, BatteryAlarmService::class.java))
             Toast.makeText(this, "Allarme attivo al $value%", Toast.LENGTH_LONG).show()
         })
-        root.addView(bigButton("🔕 Spegni allarme batteria", 0xFF475569.toInt()) {
+        batteriaViews.add(bigButton("🔕 Spegni allarme batteria", 0xFF475569.toInt()) {
             stopService(Intent(this, BatteryAlarmService::class.java))
             Toast.makeText(this, "Allarme batteria spento", Toast.LENGTH_SHORT).show()
         })
@@ -136,26 +143,85 @@ class DiGioiaActivity : Activity() {
             setPadding(dp(16), dp(12), dp(16), dp(12))
         }
         notesCard.addView(notesField)
-        root.addView(notesCard)
-        root.addView(bigButton("💾 Salva nota", 0xFF0E7490.toInt()) {
+        val noteViews = mutableListOf<View>(notesCard)
+        noteViews.add(bigButton("💾 Salva nota", 0xFF0E7490.toInt()) {
             prefs.edit().putString("quickNotes", notesField.text.toString().trim()).apply()
             Toast.makeText(this, "Nota salvata", Toast.LENGTH_SHORT).show()
         })
+        noteViews.add(bigButton("🎤 Nota vocale — detta e la scrivo", 0xFFBE185D.toInt()) {
+            val intent = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                    android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "it-IT")
+                putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Detta la tua nota")
+            }
+            runCatching { startActivityForResult(intent, 42) }
+                .onFailure { Toast.makeText(this, "Riconoscimento vocale non disponibile", Toast.LENGTH_LONG).show() }
+        })
 
         // Scorciatoie
-        root.addView(bigButton("🧹 Angolo Lavoro — DI GIOIA SERVICE LAVORI", 0xFF1D4ED8.toInt()) {
-            openApp("gioia", "lavori")
+        val lavoroViews = listOf<View>(bigButton("🧹 Angolo Lavoro — DI GIOIA SERVICE LAVORI", 0xFF1D4ED8.toInt()) {
+            if (!openPackage("it.gioiaservice.lavori")) openApp("di gioia service", "gioia service lavori")
         })
-        root.addView(bigButton("📻 Angolo Radio", 0xFFBE185D.toInt()) {
-            openApp("radio", "tunein", "spotify", "music", "musica")
+        val radioViews = listOf<View>(bigButton("📻 Angolo Radio — Amaradio", 0xFFBE185D.toInt()) {
+            openApp("amaradio")
         })
-        root.addView(bigButton("🔔 Remindio", 0xFF7C3AED.toInt()) {
+        val remindioViews = listOf<View>(bigButton("🔔 Remindio", 0xFF7C3AED.toInt()) {
             openApp("remindio")
         })
-        root.addView(bigButton("📅 Impegni di oggi — Calendario", 0xFF047857.toInt()) {
+        val calendarioViews = listOf<View>(bigButton("📅 Impegni di oggi — Calendario", 0xFF047857.toInt()) {
             openApp("calendario", "calendar")
         })
 
+        // Applica l'ordine sezioni salvato in Personalizza
+        val sections = linkedMapOf(
+            "batteria" to batteriaViews, "note" to noteViews,
+            "lavoro" to lavoroViews, "radio" to radioViews,
+            "remindio" to remindioViews, "calendario" to calendarioViews
+        )
+        val defaultOrder = listOf("batteria", "note", "lavoro", "radio", "remindio", "calendario")
+        val savedOrder = prefs.getString("sectionOrder", null)
+            ?.split(",")?.map { it.trim() }?.filter { it in sections }
+            ?.distinct().orEmpty()
+        val order = savedOrder + defaultOrder.filter { it !in savedOrder }
+        for (key in order) sections[key]?.forEach { root.addView(it) }
+
+        // Personalizza ordine sezioni
+        val orderCard = card()
+        orderCard.addView(label("🎨 Personalizza Angolo Di Gioia", 20f, true))
+        orderCard.addView(label("Sposta le sezioni in alto o in basso a tuo piacimento: tocca una sezione per mandarla in cima.", 14f))
+        root.addView(orderCard)
+        val names = linkedMapOf(
+            "batteria" to "⏰ Allarme batteria", "note" to "📝 Note e impegni veloci",
+            "lavoro" to "🧹 Angolo Lavoro", "radio" to "📻 Angolo Radio",
+            "remindio" to "🔔 Remindio", "calendario" to "📅 Impegni di oggi"
+        )
+        for ((key, name) in names) {
+            root.addView(bigButton("⬆ Metti in cima: $name", 0xFF334155.toInt()) {
+                val current = prefs.getString("sectionOrder", "batteria,note,lavoro,radio,remindio,calendario")!!
+                    .split(",").toMutableList()
+                current.remove(key); current.add(0, key)
+                prefs.edit().putString("sectionOrder", current.joinToString(",")).apply()
+                Toast.makeText(this, "$name in cima alla prossima apertura", Toast.LENGTH_LONG).show()
+                recreate()
+            })
+        }
+
         setContentView(ScrollView(this).apply { addView(root) })
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 42 && resultCode == RESULT_OK) {
+            val spoken = data?.getStringArrayListExtra(
+                android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
+            if (spoken.isNotBlank()) {
+                val old = prefs.getString("quickNotes", "").orEmpty()
+                val merged = if (old.isBlank()) spoken else old + "\n" + spoken
+                prefs.edit().putString("quickNotes", merged).apply()
+                Toast.makeText(this, "Nota vocale salvata", Toast.LENGTH_SHORT).show()
+                recreate()
+            }
+        }
     }
 }
