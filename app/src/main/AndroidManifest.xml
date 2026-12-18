@@ -37,6 +37,10 @@
          settings rows, in-card grant buttons) - never at startup.
          READ_CALENDAR backs the upcoming-events card. -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- Launcher Di Gioia: allarme batteria (servizio foreground). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <queries>
         <intent>
@@ -271,6 +275,29 @@
             android:excludeFromRecents="true"
             android:exported="false"
             android:theme="@style/Theme.Supernova.WallpaperCrop" />
+
+        <!-- Launcher Di Gioia: "Angolo Di Gioia", schermata personale di
+             Raffaele (allarme batteria, note veloci, scorciatoie). -->
+        <activity
+            android:name=".DiGioiaActivity"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="Angolo Di Gioia"
+            android:launchMode="singleTop">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".BatteryAlarmService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="battery charge alarm" />
+        </service>
 
         <!-- Lets other apps ask to pin a shortcut or widget to the home screen;
              the system only delivers these to the default launcher. -->
